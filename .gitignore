@@ -424,3 +424,8 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+# Local secrets (WiFi credentials)
+BMC.M5ToughDemo.Core/Secrets.cs
+# scratch logs
+*.log
