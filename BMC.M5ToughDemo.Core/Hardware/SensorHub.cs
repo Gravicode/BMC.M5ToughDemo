@@ -74,6 +74,7 @@ namespace BMC.M5ToughDemo.Hardware
 
         private static Thread _thread;
         private static I2cDevice _sht;
+        private static int _shtMissing;
         private static readonly byte[] _shtCmd = new byte[] { 0x2C, 0x06 };
         private static readonly byte[] _shtBuf = new byte[6];
         private static double _simBat = 3.95;
@@ -220,13 +221,23 @@ namespace BMC.M5ToughDemo.Hardware
 
         private static void ReadEnv()
         {
-            if (_sht == null) _sht = Tough.GetGrove(0x44);
+            if (_shtMissing >= 3) { SrcEnv.Present = false; return; }   // nothing plugged in: stop probing
+            if (_sht == null)
+            {
+                // Grove port (G32 SDA / G33 SCL) on its own I2C2 bus. Tough.GetGrove() remaps I2C1,
+                // which is the internal bus of the touch controller, PMU and RTC: touch stopped working.
+                Configuration.SetPinFunction(32, DeviceFunction.I2C2_DATA);
+                Configuration.SetPinFunction(33, DeviceFunction.I2C2_CLOCK);
+                _sht = new I2cDevice(new I2cConnectionSettings(2, 0x44, I2cBusSpeed.StandardMode));
+            }
             var r = _sht.Write(_shtCmd);
             if (r.Status != I2cTransferStatus.FullTransfer)
             {
                 SrcEnv.Present = false;
-                throw new Exception("SHT30 not found on Grove");
+                _shtMissing++;
+                return;
             }
+            _shtMissing = 0;
             Thread.Sleep(20);
             r = _sht.Read(_shtBuf);
             if (r.Status != I2cTransferStatus.FullTransfer) throw new Exception("SHT30 read failed");

@@ -107,6 +107,9 @@ namespace BMC.M5ToughDemo.Hardware
             {
                 var tc = Tough.TouchController;
                 TouchOk = tc != null;
+                // The library's interrupt thread reads (and clears) the controller, so polling
+                // GetNumberPoints() from here always saw 0: take the points from its event instead.
+                if (TouchOk) Tough.TouchEvent += OnTouch;
             }
             catch (Exception ex) { Log("Touch: " + ex.Message); }
 
@@ -119,11 +122,37 @@ namespace BMC.M5ToughDemo.Hardware
             InitLog = InitLog.Length > 400 ? msg : InitLog + msg + "\n";
         }
 
+        private static bool _evDown, _evSeen;
+        private static int _evX, _evY;
+        private static long _evTime;
+
+        private static void OnTouch(object sender, nanoFramework.Tough.TouchEventArgs e)
+        {
+            _evSeen = true;
+            _evTime = Environment.TickCount64;
+            // the library reports a lift either as TouchGone or as a (0,0) "touch"
+            if (((int)e.TouchEventCategory & (int)nanoFramework.Tough.TouchEventCategory.TouchGone) != 0 || (e.X == 0 && e.Y == 0))
+            {
+                _evDown = false;
+                return;
+            }
+            _evX = e.X;
+            _evY = e.Y;
+            _evDown = true;
+        }
+
         /// <summary>Read the primary touch point. Returns false when not touched or on error.</summary>
         public static bool ReadTouch(out int x, out int y)
         {
             x = 0; y = 0;
             if (!TouchOk) return false;
+            if (_evSeen)
+            {
+                // safety: a lost "gone" event must not leave the finger stuck down forever
+                if (_evDown && Environment.TickCount64 - _evTime > 1500) _evDown = false;
+                x = _evX; y = _evY;
+                return _evDown;
+            }
             try
             {
                 var tc = Tough.TouchController;
